@@ -11,3 +11,6 @@
 .ocean-lesson{flex:1;justify-content:center;gap:1rem;text-align:center}.ocean-lesson p{margin:0}.ocean-lesson strong{font:500 2rem Georgia,serif;margin:1em auto}.ocean-lesson button{width:auto;height:auto;display:flex;align-items:center;gap:.5em;border-radius:2rem;padding:.9em 2em}
 @media(max-width:680px){.ocean-current .workspace__header{flex-wrap:wrap;justify-content:center;gap:.5rem}.ocean-home .workspace__title{align-items:center}.ocean-current .rail{display:none}.app-shell.ocean-current{display:flex;flex-direction:column}.ocean-current .workspace{width:100%;flex:1}.ocean-current .workspace__tools{flex-wrap:wrap;justify-content:center}}
 @media(prefers-reduced-motion:reduce){.ocean-orb{animation:none}}
+.ocean-home .storm-stage .storm-presence{position:relative;inset:auto;width:auto;height:auto;transform:none}
+.ocean-home .storm-stage{pointer-events:none;flex:none}
+.ocean-home .ocean-voice{position:relative;z-index:1;flex:none}
