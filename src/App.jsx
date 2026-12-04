@@ -1,3 +1,4 @@
+import { startRealtimeVoice } from './services/realtimeVoice'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { History, Menu, Plus, X } from 'lucide-react'
 import TopMark from './components/TopMark'
@@ -33,6 +34,10 @@ export default function App() {
   const [state, setState] = useState('idle')
   const [listening, setListening] = useState(false)
   const [voiceSession, setVoiceSession] = useState(false)
+  const realtimeEnabled = import.meta.env.VITE_REALTIME_VOICE_ENABLED === 'true'
+  const realtimeCall = useRef(null)
+  const [voiceError, setVoiceError] = useState('')
+  useEffect(() => () => realtimeCall.current?.abort(), [])
   const [showHistory, setShowHistory] = useState(false)
   const [avatarReady, setAvatarReady] = useState(false)
   const [avatarVideoUrl, setAvatarVideoUrl] = useState('')
@@ -248,6 +253,8 @@ export default function App() {
   }
 
   function endVoiceSession() {
+    realtimeCall.current?.abort()
+    realtimeCall.current = null
     clearRestartTimer()
     if (sessionTimerRef.current) window.clearTimeout(sessionTimerRef.current)
     sessionTimerRef.current = null
@@ -274,6 +281,23 @@ export default function App() {
     // LiveKit remains an optional upgrade path. Until a dedicated TOP Lite
     // LiveKit agent is deployed and configured, use the reliable browser
     // speech-recognition -> STORM agent -> OpenAI TTS loop.
+    if (realtimeEnabled && mode !== 'avatar') {
+      const code = window.prompt('Enter your TOP Lite pilot code')
+      if (!code) return
+      setVoiceError('')
+      const controller = new AbortController()
+      realtimeCall.current = controller
+      setVoiceSessionActive(true)
+      updateState('thinking')
+      const fail = message => {
+        if (controller.signal.aborted) return
+        endVoiceSession()
+        setVoiceError(message)
+      }
+      startRealtimeVoice({code, signal:controller.signal, onState:updateState, onError:fail})
+        .catch(error => fail(error.name === 'NotAllowedError' ? 'Microphone permission is required.' : 'Unable to connect. Check microphone access and the pilot code.'))
+      return
+    }
     if (liveKitVoiceEnabled) {
       setVoiceSessionActive(true)
       updateState('thinking')
@@ -295,7 +319,7 @@ export default function App() {
 
   function handleModeChange(nextMode) {
     setMode(nextMode)
-    if (nextMode === 'chat') endVoiceSession()
+    if (nextMode === 'chat' || realtimeCall.current) endVoiceSession()
   }
 
   function handleAvatarEnded() {
@@ -315,7 +339,7 @@ export default function App() {
   return (
     <main className={`app-shell app-shell--${mode}`}>
       <LiveKitVoiceSession
-        active={voiceSession && liveKitVoiceEnabled}
+        active={voiceSession && liveKitVoiceEnabled && !realtimeCall.current}
         onState={updateState}
         onConnected={() => updateState('listening')}
         onDisconnected={handleLiveKitDisconnected}
@@ -413,6 +437,7 @@ export default function App() {
         </div>
 
         <footer className="composer-dock">
+          {voiceError && <p role="alert">{voiceError}</p>}
           {voiceSession && (
             <div className="voice-banner">
               <span className="voice-banner__pulse" />
