@@ -1,5 +1,7 @@
+import { startRealtimeVoice } from './services/realtimeVoice'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { History, Menu, Plus, X } from 'lucide-react'
+import './styles/ocean-current.css'
+import { Home, Layers, Mic, Square, History, Menu, Plus, X } from 'lucide-react'
 import TopMark from './components/TopMark'
 import LanguagePicker from './components/LanguagePicker'
 import ModeToggle from './components/ModeToggle'
@@ -11,12 +13,6 @@ import { getSpeechRecognition, speak, stopSpeaking, synthesizeVoice } from './se
 import { askStorm } from './services/stormAgent'
 import { avatarConfig, avatarRuntimeConfigured, checkAvatarRuntime, renderAvatarAudio } from './services/avatar'
 
-const starters = [
-  'Teach me a greeting',
-  'Help me practise pronunciation',
-  'Translate a simple phrase',
-  'Tell me something about Niue culture',
-]
 
 const stateLabels = {
   idle: 'Ready',
@@ -26,6 +22,7 @@ const stateLabels = {
 }
 
 export default function App() {
+  const [page, setPage] = useState('home')
   const [language, setLanguage] = useState('niu')
   const [mode, setMode] = useState('chat')
   const [input, setInput] = useState('')
@@ -33,6 +30,10 @@ export default function App() {
   const [state, setState] = useState('idle')
   const [listening, setListening] = useState(false)
   const [voiceSession, setVoiceSession] = useState(false)
+  const realtimeEnabled = import.meta.env.VITE_REALTIME_VOICE_ENABLED === 'true'
+  const realtimeCall = useRef(null)
+  const [voiceError, setVoiceError] = useState('')
+  useEffect(() => () => realtimeCall.current?.abort(), [])
   const [showHistory, setShowHistory] = useState(false)
   const [avatarReady, setAvatarReady] = useState(false)
   const [avatarVideoUrl, setAvatarVideoUrl] = useState('')
@@ -248,6 +249,8 @@ export default function App() {
   }
 
   function endVoiceSession() {
+    realtimeCall.current?.abort()
+    realtimeCall.current = null
     clearRestartTimer()
     if (sessionTimerRef.current) window.clearTimeout(sessionTimerRef.current)
     sessionTimerRef.current = null
@@ -274,6 +277,23 @@ export default function App() {
     // LiveKit remains an optional upgrade path. Until a dedicated TOP Lite
     // LiveKit agent is deployed and configured, use the reliable browser
     // speech-recognition -> STORM agent -> OpenAI TTS loop.
+    if (realtimeEnabled && mode !== 'avatar') {
+      const code = window.prompt('Enter your TOP Lite pilot code')
+      if (!code) return
+      setVoiceError('')
+      const controller = new AbortController()
+      realtimeCall.current = controller
+      setVoiceSessionActive(true)
+      updateState('thinking')
+      const fail = message => {
+        if (controller.signal.aborted) return
+        endVoiceSession()
+        setVoiceError(message)
+      }
+      startRealtimeVoice({code, signal:controller.signal, onState:updateState, onError:fail})
+        .catch(error => fail(error.name === 'NotAllowedError' ? 'Microphone permission is required.' : 'Unable to connect. Check microphone access and the pilot code.'))
+      return
+    }
     if (liveKitVoiceEnabled) {
       setVoiceSessionActive(true)
       updateState('thinking')
@@ -295,7 +315,7 @@ export default function App() {
 
   function handleModeChange(nextMode) {
     setMode(nextMode)
-    if (nextMode === 'chat') endVoiceSession()
+    if (nextMode === 'chat' || realtimeCall.current) endVoiceSession()
   }
 
   function handleAvatarEnded() {
@@ -304,6 +324,7 @@ export default function App() {
   }
 
   function newChat() {
+    setPage('home')
     endVoiceSession()
     responseIdRef.current = null
     updateMessages([])
@@ -313,9 +334,9 @@ export default function App() {
   }
 
   return (
-    <main className={`app-shell app-shell--${mode}`}>
+    <main className={`app-shell app-shell--${mode} ocean-current ${!messages.length && mode !== 'avatar' ? 'ocean-home' : ''}`}>
       <LiveKitVoiceSession
-        active={voiceSession && liveKitVoiceEnabled}
+        active={voiceSession && liveKitVoiceEnabled && !realtimeCall.current}
         onState={updateState}
         onConnected={() => updateState('listening')}
         onDisconnected={handleLiveKitDisconnected}
@@ -339,7 +360,7 @@ export default function App() {
       <section className="workspace">
         <header className="workspace__header">
           <div className="workspace__title">
-            <span>TOP Lite</span>
+            <span>TOP <em>Lite</em></span>
             <small>STORM · Pacific language intelligence</small>
           </div>
           <div className="workspace__tools">
@@ -349,14 +370,21 @@ export default function App() {
           </div>
         </header>
 
+        {page === 'lessons' ? (
+          <section className="ocean-lesson">
+            <h1>A first greeting</h1><p>Vagahau Niue</p><strong lang="niu">Fakaalofa lahi atu.</strong>
+            <button type="button" onClick={() => { setPage('home'); handleTalk() }}><Mic size={19}/> Practise speaking</button>
+          </section>
+        ) : <>
         <div className={`chat-canvas ${messages.length ? 'chat-canvas--active' : ''}`}>
+          {!messages.length && mode !== 'avatar' && <h1 className="ocean-title">Vagahau Niue</h1>}
           <section className={`storm-stage storm-stage--${mode} ${messages.length ? 'storm-stage--compact' : ''}`} aria-label="STORM presence">
             <div className="storm-stage__halo" aria-hidden="true" />
             <div className="storm-presence">
               {mode === 'avatar' ? (
                 <AvatarFace videoUrl={avatarVideoUrl} state={state} ready={avatarReady} onEnded={handleAvatarEnded} />
               ) : (
-                <StormOrb state={state} mode={mode} />
+                !messages.length ? <div className={'ocean-orb ocean-orb--' + state} aria-hidden="true" /> : <StormOrb state={state} mode={mode} />
               )}
             </div>
             <div className="storm-stage__meta">
@@ -366,19 +394,9 @@ export default function App() {
           </section>
 
           {messages.length === 0 ? (
-            <div className="welcome-state">
-              <div className="welcome-copy">
-                <span className="eyebrow">Vagahau Niue · voice + chat</span>
-                <h1>Fakaalofa lahi atu.</h1>
-                <p>Talk naturally with STORM. Learn, listen and practise at your own pace.</p>
-              </div>
-              <div className="starter-grid">
-                {starters.map((starter) => (
-                  <button key={starter} type="button" onClick={() => sendMessage(starter)} disabled={thinking}>
-                    {starter}
-                  </button>
-                ))}
-              </div>
+            <div className="ocean-voice">
+              <button type="button" onClick={handleTalk} disabled={!voiceSession && (thinking || !(realtimeEnabled || liveKitVoiceEnabled || Recognition))} aria-label={voiceSession ? 'End voice session' : 'Tap to speak'}>{voiceSession ? <Square/> : <Mic/>}</button>
+              <span aria-live="polite">{voiceSession ? stateLabels[state] : 'Tap to speak'}</span>
             </div>
           ) : (
             <div className="thread" aria-live="polite">
@@ -413,6 +431,7 @@ export default function App() {
         </div>
 
         <footer className="composer-dock">
+          {voiceError && <p role="alert">{voiceError}</p>}
           {voiceSession && (
             <div className="voice-banner">
               <span className="voice-banner__pulse" />
@@ -433,7 +452,10 @@ export default function App() {
             speaking={state === 'speaking'}
           />
           <p className="composer-note">STORM can make mistakes. Language content should be community validated.</p>
-        </footer>
+        </footer></>}
+        <nav className="ocean-nav" aria-label="Practice navigation">
+          {[[ 'home', Home, 'Home' ], [ 'lessons', Layers, 'Lessons' ]].map(([id, Icon, label]) => <button key={id} type="button" aria-current={page === id ? 'page' : undefined} onClick={() => { if (page !== id) endVoiceSession(); setPage(id) }}><Icon size={19}/>{label}</button>)}
+        </nav>
       </section>
 
       {showHistory && (
